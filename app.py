@@ -1,4 +1,4 @@
-from flask import Flask, render_template,request
+from flask import Flask, render_template,request,redirect, url_for
 import sqlite3
 import re
 from datetime import datetime, timedelta, timezone
@@ -11,14 +11,22 @@ def print_first_text():
 
 @app.route("/samples")
 def show_samples():
+    search_text = request.args.get("search", "").strip()
     db = sqlite3.connect('novabiom.db')
+    db.execute("PRAGMA foreign_keys = ON")
     c = db.cursor()
-    c.execute('SELECT serial_number,client_name,status FROM samples')
+    c.execute('SELECT serial_number,client_name,status,id FROM samples')
     data = c.fetchall()
+    if search_text:
+        lst = []
+        for i in data:
+            if search_text.casefold() in i[0].casefold() or search_text.casefold() in i[1].casefold():
+                lst.append(i)
+        data = lst
     db.commit()
     db.close()
-
-    return data
+    
+    return render_template("sample_list.html",samples=data,search_text=search_text)
 
 
 @app.route("/samples/new",methods=["GET", "POST"])
@@ -27,30 +35,30 @@ def create_sample():
     text_error_client_name = ''
     serial_number = ''
     client_name = ''
+    sample_created = False
     if request.method == "POST":
 
         #серийный номер. Обработка
-        serial_number = request.form.get("serial_number").strip()
+        serial_number = request.form.get("serial_number","").strip()
         if len(serial_number)>64 or len(serial_number)<1:
             text_error_serial_number = "Поле неправильной длины! Должно быть от 1 до 64 включительно"
         elif  re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", serial_number):
             serial_number = serial_number.upper()
-            print(serial_number)
         else:
             text_error_serial_number = """Номер не подходит по критериям. Должно 
             начинаться с латинским букв и содержать цифпы с латинскими буквами"""
 
         #имя клиента. Обработка
-        client_name = request.form.get("client_name").strip()
+        client_name = request.form.get("client_name","").strip()
         if len(client_name)<1 or len(client_name)>200:
             text_error_client_name = "Поле неправильной длины! Должно быть от 1 до 200 включительно"
 
         if len(text_error_client_name+text_error_serial_number) == 0:
             moscow_time = timezone(timedelta(hours=3))
             now = datetime.now(moscow_time).isoformat(timespec="seconds")
-            print("Можно сохранять в БД")
 
             db = sqlite3.connect('novabiom.db')
+            db.execute("PRAGMA foreign_keys = ON")
             c = db.cursor()
 
             c.execute("""
@@ -62,13 +70,16 @@ def create_sample():
             if c.rowcount == 0:
                 text_error_serial_number = 'Номер уже есть в базе! Нельзя добавить. Попобуйте новый'
             else:
+                sample_id = c.lastrowid
                 c.execute ("""
                 INSERT INTO status_events (sample_id , to_status, created_at)
-                VALUES (?,?,?)""", (c.lastrowid, "issued",now))
-
+                VALUES (?,?,?)""", (sample_id, "issued",now))
+                sample_created = True
+                
             db.commit()
             db.close()
-            
+            if sample_created:
+                return redirect(url_for("show_card_sample",id = sample_id))
 
 
     return render_template("samples_new.html",text_error_1=text_error_serial_number,
@@ -76,9 +87,10 @@ def create_sample():
                            serial_number,saved_client_name =client_name)
 
 
-@app.route("/samples/<int:id>",)
-def show_card_samle(id):
+@app.route("/samples/<int:id>",methods=["GET", "POST"])
+def show_card_sample(id):
     db = sqlite3.connect('novabiom.db')
+    db.execute("PRAGMA foreign_keys = ON")
     c = db.cursor()
 
     c.execute("""
@@ -86,14 +98,47 @@ def show_card_samle(id):
     FROM samples
     WHERE id = ?""", (id,))
     row = c.fetchone()
+
+    c.execute("""SELECT to_status,created_at FROM status_events
+    WHERE sample_id = ? ORDER BY created_at DESC""",(id,))
+    history = c.fetchall()
+    status_changed = False
+
+    if request.method == "POST":
+        change = request.form.get("next_status")
+        if row:
+            status_changed = True
+            if ( row[2]=='issued' and change=='received' or
+                 row[2]=='received' and change=='questionnaire_done'or 
+                 row[2] == 'questionnaire_done' and change == 'in_lab' or
+                 row[2] == 'in_lab' and change == 'report_ready' or 
+                 row[2] == 'report_ready' and change == 'sent' ) :
+                now = datetime.now( timezone(timedelta(hours=3))).isoformat(timespec="seconds")
+                c.execute("""UPDATE samples SET status = ?,status_changed_at = ?
+                            WHERE id = ? AND status = ?""",
+                          (change,now,id,row[2]))
+
+                if c.rowcount == 1:
+                    c.execute(""" INSERT INTO status_events (sample_id,from_status,to_status,created_at)
+                    VALUES (?,?,?,?) """,
+                    (id,row[2],change,now))
+
+    db.commit()    
     db.close()
+    if status_changed:
+        return redirect(url_for("show_card_sample",id = id))
 
     if row is None:
         return render_template("sample_card.html", text_error = 'номера нет в базе. ' \
                                'Невозможно показать данные'),404
     else:
         return render_template("sample_card.html",serial_number = row[0] , client_name = row[1],
-                                status = row[2] )
+                                status = row[2],history = history )
 
 if __name__ == "__main__":
     app.run()
+
+
+
+
+
