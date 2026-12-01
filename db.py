@@ -1,7 +1,7 @@
 import sqlite3
 
 db = sqlite3.connect('novabiom.db')
-
+db.execute("PRAGMA foreign_keys = ON")
 c = db.cursor()
 c.executescript( '''
     CREATE TABLE users(

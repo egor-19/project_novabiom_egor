@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <title>Список наборов</title>
+</head>
+<body>
+    <h1>Список наборов</h1>
+
+    {% set status_labels = {
+        "issued": "Выдан",
+        "received": "Получен",
+        "questionnaire_done": "Анкета заполнена",
+        "in_lab": "В лаборатории",
+        "report_ready": "Отчёт готов",
+        "sent": "Опубликован",
+        "problem": "Проблема"
+    } %}
+
+    <form method="get" action="/samples">
+        <label for="search">Серийный номер или имя клиента</label>
+        <input type="search" id="search" name="search">
+        <button type="submit">Найти</button>
+    </form>
+
+    {% if samples %}
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Серийный номер</th>
+                    <th scope="col">Имя клиента</th>
+                    <th scope="col">Статус</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for serial_number, client_name, status, sample_id in samples %}
+                    <tr>
+                        <td><a href="/samples/{{ sample_id }}">{{ serial_number }}</a></td>
+                        <td>{{ client_name }}</td>
+                        <td>{{ status_labels.get(status, status) }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% elif search_text %}
+        <p>По вашему запросу ничего не найдено.</p>
+    {% else %}
+        <p>Наборов пока нет.</p>
+    {% endif %}
+</body>
+</html>
+
+    
