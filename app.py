@@ -94,46 +94,89 @@ def show_card_sample(id):
     c = db.cursor()
 
     c.execute("""
-    SELECT serial_number, client_name, status 
+    SELECT serial_number, client_name, status,hold_status , status_changed_at
     FROM samples
     WHERE id = ?""", (id,))
     row = c.fetchone()
 
-    c.execute("""SELECT to_status,created_at FROM status_events
-    WHERE sample_id = ? ORDER BY created_at DESC""",(id,))
+    c.execute("""SELECT to_status,created_at,comment FROM status_events
+    WHERE sample_id = ? ORDER BY created_at DESC, id DESC""",(id,))
     history = c.fetchall()
     status_changed = False
+    comment_user_problem = '' 
+    comment_user = ''
+    
 
-    if request.method == "POST":
-        change = request.form.get("next_status")
-        if row:
-            status_changed = True
-            if ( row[2]=='issued' and change=='received' or
-                 row[2]=='received' and change=='questionnaire_done'or 
-                 row[2] == 'questionnaire_done' and change == 'in_lab' or
-                 row[2] == 'in_lab' and change == 'report_ready' or 
-                 row[2] == 'report_ready' and change == 'sent' ) :
+    try:
+        if request.method == "POST":
+            change = request.form.get("next_status")
+            action = request.form.get('action') 
+            comment_user = request.form.get('comment','').strip()
+            if row:
                 now = datetime.now( timezone(timedelta(hours=3))).isoformat(timespec="seconds")
-                c.execute("""UPDATE samples SET status = ?,status_changed_at = ?
-                            WHERE id = ? AND status = ?""",
-                          (change,now,id,row[2]))
+                if action == 'resolve_problem':
+                    if row[2] == 'problem' and row[3] in ['issued','received','questionnaire_done','in_lab','report_ready']:
+                        c.execute(""" UPDATE samples SET status_changed_at = ?,status = ?,hold_status = NULL
+                        WHERE id = ? AND hold_status = ? AND status = ?""", (now,row[3], id,row[3],row[2]))
+                        if c.rowcount == 1:
+                            c.execute("""INSERT INTO status_events (sample_id, from_status, to_status, created_at)
+                                VALUES (?,?,?,?)""", (id,row[2],row[3],now))
+                            status_changed = True
+                            
+                elif change == 'problem':
+                    comment_problem = request.form.get("comment","").strip()
+                    if row[2] in ['issued','received','questionnaire_done','in_lab','report_ready']:
+                        if len(comment_problem)>=1 and len(comment_problem)<=500 :
+                            print("можно сохранить проблему")
+                            c.execute("""UPDATE samples 
+                            SET status = ?, status_changed_at = ?,hold_status=?
+                            WHERE id = ? AND status = ?""", (change,now,row[2],id,row[2]))
+                            if c.rowcount == 1:
+                                c.execute("""INSERT INTO status_events (sample_id, from_status, to_status, created_at, comment)
+                                    VALUES (?,?,?,?,?)""", (id,row[2],change,now,comment_problem))
+                                status_changed = True
+                        else:
+                            comment_user_problem = 'Введите комментарий длиной от 1 до 500 символов'
+                            
 
-                if c.rowcount == 1:
-                    c.execute(""" INSERT INTO status_events (sample_id,from_status,to_status,created_at)
-                    VALUES (?,?,?,?) """,
-                    (id,row[2],change,now))
+                else:
+                    if len(comment_user) > 500:
+                        comment_user_problem = 'Комментарий должен быть 500 символов и меньше'
+                    else:
+                        if ( row[2]=='issued' and change=='received' or
+                            row[2]=='received' and change=='questionnaire_done'or 
+                            row[2] == 'questionnaire_done' and change == 'in_lab' or
+                            row[2] == 'in_lab' and change == 'report_ready' or 
+                            row[2] == 'report_ready' and change == 'sent' ) :
+                            c.execute("""UPDATE samples SET status = ?,status_changed_at = ?
+                                        WHERE id = ? AND status = ?""",
+                                    (change,now,id,row[2]))
 
-    db.commit()    
-    db.close()
+                            if c.rowcount == 1:
+                                c.execute(""" INSERT INTO status_events (sample_id,from_status,to_status,created_at,comment)
+                                VALUES (?,?,?,?,?) """,
+                                (id,row[2],change,now,comment_user))
+                                status_changed = True
+
+        db.commit()    
+    except sqlite3.Error:
+        db.rollback()
+        return "Не удалось сохранить переход.", 500
+    finally:
+        db.close()
+    
     if status_changed:
         return redirect(url_for("show_card_sample",id = id))
 
-    if row is None:
-        return render_template("sample_card.html", text_error = 'номера нет в базе. ' \
+    elif row is None:
+        return render_template("sample_card.html", text_error = 'номера нет в базе. ' 
                                'Невозможно показать данные'),404
     else:
+        now = datetime.now( timezone(timedelta(hours=3)))
+        delta_time = (now.date() - datetime.fromisoformat(row[4]).date()).days
         return render_template("sample_card.html",serial_number = row[0] , client_name = row[1],
-                                status = row[2],history = history )
+                                status = row[2],history = history,comment_user_problem = comment_user_problem,
+                                comment = comment_user, delta_time = delta_time  )
 
 if __name__ == "__main__":
     app.run()
