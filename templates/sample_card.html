@@ -31,7 +31,18 @@
         <p>Имя клиента: {{ client_name }}</p>
         <p>Текущий статус: {{ status_labels.get(status, status) }}</p>
         <p>Дней в текущем статусе: {{ delta_time }}</p>
-        
+
+        {% if crossing_error %}
+            <p role="alert">{{ crossing_error }}</p>
+        {% endif %}
+
+        {% set comment_form = request.form.get("action") or request.form.get("next_status") %}
+        {% set comment_draft = request.form.get("comment", "") if comment_user_problem else "" %}
+
+        {% if comment_user_problem %}
+            <p role="alert">{{ comment_user_problem }}</p>
+        {% endif %}
+
         {% if status in next_steps %}
             {% set next_status, button_text = next_steps[status] %}
             <button type="button" popovertarget="transition_popup">
@@ -44,7 +55,7 @@
                         <label for="comment_user">Комментарий (необязательно)</label>
                     </p>
                     <textarea id="comment_user" name="comment"
-                              rows="4" cols="35"></textarea>
+                              rows="4" cols="35">{{ "\n" ~ comment_draft if comment_form and comment_form not in ("problem", "resolve_problem") else "" }}</textarea>
                     <p>
                         <button type="submit" name="next_status" value="{{ next_status }}">
                             Подтвердить переход
@@ -61,17 +72,13 @@
                 Отметить проблему
             </button>
 
-            {% if comment_user_problem %}
-                <p role="alert">{{ comment_user_problem }}</p>
-            {% endif %}
-
             <div id="problem_popup" popover>
                 <form method="post">
                     <p>
                         <label for="problem_comment">Что случилось?</label>
                     </p>
                     <textarea id="problem_comment" name="comment"
-                              rows="4" cols="35" required></textarea>
+                              rows="4" cols="35" required>{{ "\n" ~ comment_draft if comment_form == "problem" else "" }}</textarea>
                     <p>
                         <button type="submit" name="next_status" value="problem">
                             Сохранить проблему
@@ -85,6 +92,9 @@
             </div>
         {% elif status == "problem" %}
             <form method="post">
+                <label for="resolution_comment">Как решили проблему? (необязательно)</label>
+                <textarea id="resolution_comment" name="comment"
+                          rows="4" cols="35">{{ "\n" ~ comment_draft if comment_form == "resolve_problem" else "" }}</textarea>
                 <button type="submit" name="action" value="resolve_problem">
                     Проблема решена
                 </button>
@@ -94,9 +104,9 @@
         <h2>История</h2>
         {% if history %}
             <ul>
-                {% for to_status, created_at, comment in history %}
+                {% for from_status, to_status, created_at, comment in history %}
                     <li>
-                        {{ created_at }} — {{ status_labels.get(to_status, to_status) }}
+                        {{ created_at }} — {% if from_status %}{{ status_labels.get(from_status, from_status) }} → {% endif %}{{ status_labels.get(to_status, to_status) }}
                         {% if comment %}
                             <div>{{ comment }}</div>
                         {% endif %}

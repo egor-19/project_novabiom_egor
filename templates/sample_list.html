@@ -30,14 +30,16 @@
                     <th scope="col">Серийный номер</th>
                     <th scope="col">Имя клиента</th>
                     <th scope="col">Статус</th>
+                    <th scope="col">Дней в текущем статусе</th>
                 </tr>
             </thead>
             <tbody>
-                {% for serial_number, client_name, status, sample_id in samples %}
+                {% for serial_number, client_name, status, sample_id, days  in samples %}
                     <tr>
                         <td><a href="/samples/{{ sample_id }}">{{ serial_number }}</a></td>
                         <td>{{ client_name }}</td>
                         <td>{{ status_labels.get(status, status) }}</td>
+                        <td>{{ days }}</td>
                     </tr>
                 {% endfor %}
             </tbody>

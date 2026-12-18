@@ -5,6 +5,10 @@ from datetime import datetime, timedelta, timezone
 
 app = Flask(__name__)
 
+def days_in_status(status_changed_at, today):
+    status_date = datetime.fromisoformat(status_changed_at).date()
+    return (today - status_date).days
+
 @app.route("/")
 def print_first_text():
     return 'начальная страница!!!'
@@ -15,7 +19,7 @@ def show_samples():
     db = sqlite3.connect('novabiom.db')
     db.execute("PRAGMA foreign_keys = ON")
     c = db.cursor()
-    c.execute('SELECT serial_number,client_name,status,id FROM samples')
+    c.execute('SELECT serial_number,client_name,status,id,status_changed_at FROM samples')
     data = c.fetchall()
     if search_text:
         lst = []
@@ -25,8 +29,16 @@ def show_samples():
         data = lst
     db.commit()
     db.close()
-    
-    return render_template("sample_list.html",samples=data,search_text=search_text)
+
+    today = datetime.now(timezone(timedelta(hours=3))).date()
+    samples = []
+
+    for serial_number, client_name, status, sample_id, status_changed_at in data:
+        days = days_in_status(status_changed_at, today)
+        samples.append((serial_number, client_name, status, sample_id, days))
+
+    return render_template("sample_list.html",samples=samples,search_text=search_text,
+    )
 
 
 @app.route("/samples/new",methods=["GET", "POST"])
@@ -99,7 +111,7 @@ def show_card_sample(id):
     WHERE id = ?""", (id,))
     row = c.fetchone()
 
-    c.execute("""SELECT to_status,created_at,comment FROM status_events
+    c.execute("""SELECT from_status,to_status,created_at,comment FROM status_events
     WHERE sample_id = ? ORDER BY created_at DESC, id DESC""",(id,))
     history = c.fetchall()
     status_changed = False
@@ -115,12 +127,14 @@ def show_card_sample(id):
             if row:
                 now = datetime.now( timezone(timedelta(hours=3))).isoformat(timespec="seconds")
                 if action == 'resolve_problem':
-                    if row[2] == 'problem' and row[3] in ['issued','received','questionnaire_done','in_lab','report_ready']:
+                    if len(comment_user)>500:
+                        comment_user_problem = 'Комментарий должен быть 500 символов и меньше'
+                    elif row[2] == 'problem' and row[3] in ['issued','received','questionnaire_done','in_lab','report_ready']:
                         c.execute(""" UPDATE samples SET status_changed_at = ?,status = ?,hold_status = NULL
                         WHERE id = ? AND hold_status = ? AND status = ?""", (now,row[3], id,row[3],row[2]))
                         if c.rowcount == 1:
-                            c.execute("""INSERT INTO status_events (sample_id, from_status, to_status, created_at)
-                                VALUES (?,?,?,?)""", (id,row[2],row[3],now))
+                            c.execute("""INSERT INTO status_events (sample_id, from_status, to_status, created_at,comment)
+                                VALUES (?,?,?,?,?)""", (id,row[2],row[3],now,comment_user))
                             status_changed = True
                             
                 elif change == 'problem':
@@ -165,6 +179,10 @@ def show_card_sample(id):
     finally:
         db.close()
     
+    crossing_error = ''
+    if request.method == "POST" and row is not None and not status_changed and not comment_user_problem:
+        crossing_error = 'Этот переход недоступен для текущего статуса набора.'
+
     if status_changed:
         return redirect(url_for("show_card_sample",id = id))
 
@@ -173,10 +191,32 @@ def show_card_sample(id):
                                'Невозможно показать данные'),404
     else:
         now = datetime.now( timezone(timedelta(hours=3)))
-        delta_time = (now.date() - datetime.fromisoformat(row[4]).date()).days
+        delta_time = days_in_status(row[4], now.date())
         return render_template("sample_card.html",serial_number = row[0] , client_name = row[1],
                                 status = row[2],history = history,comment_user_problem = comment_user_problem,
-                                comment = comment_user, delta_time = delta_time  )
+                                comment = comment_user, delta_time = delta_time, crossing_error = crossing_error  )
+
+
+@app.route("/login",methods = ['GET','POST'])
+def login():
+    if request.method == 'POST':
+        email = request.form.get("email_html","").strip().lower()
+        password = request.form.get("password_html","")
+
+        db = sqlite3.connect('novabiom.db')
+        db.execute("PRAGMA foreign_keys = ON")
+        c = db.cursor()
+
+        c.execute("""
+            SELECT id,password_hash,role,is_active FROM users
+            WHERE email = ?""", (email,))
+        row = c.fetchone()
+
+        db.close()
+        if row:
+            print('нашлиииии')
+    return render_template("login.html")
+
 
 if __name__ == "__main__":
     app.run()
