@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <title>Список сотрудников</title>
+</head>
+<body>
+    <h1>Список сотрудников</h1>
+    <p><a href="/users/new">Создать сотрудника</a></p>
+
+    <form method="post" action="{{ url_for('logout') }}">
+        <button type="submit">Выйти</button>
+    </form>
+
+    <table border="1">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Почта</th>
+                <th>Полное имя</th>
+                <th>Роль</th>
+                <th>Активность</th>
+                <th>Действие</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for id, email, full_name, role, is_active in users %}
+                <tr>
+                    <td>{{ id }}</td>
+                    <td>{{ email }}</td>
+                    <td>{{ full_name }}</td>
+                    <td>{{ "Администратор" if role == "admin" else "Оператор" }}</td>
+                    <td>{{ "Активен" if is_active == 1 else "Отключён" }}</td>
+                    <td>
+                        <form method="post" action="{{ url_for('show_users') }}">
+                            <input type="hidden" name="user_id" value="{{ id }}">
+
+                            {% if is_active == 1 %}
+                                <button type="submit" name="action" value="disable"
+                                        style="background-color: #b91c1c; color: white;">
+                                    Отключить
+                                </button>
+                            {% else %}
+                                <button type="submit" name="action" value="enable"
+                                        style="background-color: #166534; color: white;">
+                                    Включить
+                                </button>
+                            {% endif %}
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <p><a href="/samples">К списку наборов</a></p>
+</body>
+</html>

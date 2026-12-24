@@ -5,6 +5,9 @@
     <title>Карточка набора</title>
 </head>
 <body>
+    <form method="post" action="{{ url_for('logout') }}">
+    <button type="submit">Выйти</button>
+    </form>
     {% set status_labels = {
         "issued": "Выдан",
         "received": "Получен",

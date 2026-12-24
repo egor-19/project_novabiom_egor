@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <title>Создание сотрудника</title>
+</head>
+<body>
+    <h1>Создание сотрудника</h1>
+
+    <form method="post">
+        <p>
+            <label for="email">Почта</label>
+            <input type="email" id="email" name="email" required>
+        </p>
+
+        <p>
+            <label for="full_name">Полное имя</label>
+            <input type="text" id="full_name" name="full_name" required>
+        </p>
+
+        <p>
+            <label for="password">Временный пароль</label>
+            <input type="password" id="password" name="password" required>
+        </p>
+
+        <p>
+            <label for="role">Роль</label>
+            <select id="role" name="role" required>
+                <option value="operator">Оператор</option>
+                <option value="admin">Администратор</option>
+            </select>
+        </p>
+
+        <button type="submit">Создать сотрудника</button>
+
+        {% if error_html %}
+            <p role="alert">{{ error_html }}</p>
+        {% endif %}
+    </form>
+
+    <p><a href="/users">К списку сотрудников</a></p>
+</body>
+</html>

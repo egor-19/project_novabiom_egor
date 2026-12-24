@@ -21,6 +21,9 @@
         </p>
 
         <button type="submit">Войти</button>
+        {% if error_html %}
+            <p role="alert">{{ error_html }}</p>
+        {% endif %}
     </form>
 </body>
 </html>

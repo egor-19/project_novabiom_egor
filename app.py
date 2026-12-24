@@ -1,9 +1,35 @@
-from flask import Flask, render_template,request,redirect, url_for
+from flask import Flask, render_template,request,redirect, url_for, session
 import sqlite3
 import re
 from datetime import datetime, timedelta, timezone
+from werkzeug.security import check_password_hash,generate_password_hash
+import os
 
 app = Flask(__name__)
+app.config["SECRET_KEY"] = os.getenv("SECRET_KEY")
+@app.before_request
+def check_login():  
+    if request.endpoint in ['login']:
+        return None
+    elif session.get("user_id") is None:
+        return redirect(url_for('login'))
+    else:
+        db = sqlite3.connect('novabiom.db')
+        db.execute("PRAGMA foreign_keys = ON")
+        c = db.cursor()
+        
+        c.execute("""SELECT is_active, role FROM USERS 
+                WHERE id = ?""", (session['user_id'],))
+        row = c.fetchone()
+        db.close()
+        if row is None or row[0] == 0:
+            session.clear()
+            return redirect(url_for('login'))
+        else:
+            session["role"] = row[1]
+            if row[1] == 'operator' and request.endpoint in ['show_users','create_user','disconnect_user']:
+                return  'Доступ запрещён',403
+
 
 def days_in_status(status_changed_at, today):
     status_date = datetime.fromisoformat(status_changed_at).date()
@@ -199,6 +225,7 @@ def show_card_sample(id):
 
 @app.route("/login",methods = ['GET','POST'])
 def login():
+    error_login = ''
     if request.method == 'POST':
         email = request.form.get("email_html","").strip().lower()
         password = request.form.get("password_html","")
@@ -213,10 +240,98 @@ def login():
         row = c.fetchone()
 
         db.close()
-        if row:
-            print('нашлиииии')
-    return render_template("login.html")
+        if row and row[3]==1 and check_password_hash(row[1], password):
+            session.clear()
+            session['user_id'] = row[0]
+            return redirect(url_for("show_samples"))
 
+        else:
+            error_login = 'Неверная почта или пароль'
+    return render_template("login.html", error_html = error_login)
+
+@app.route("/logout",methods=["POST"])
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.route("/users", methods = ["GET","POST"])
+def show_users():
+
+    db = sqlite3.connect('novabiom.db')
+    db.execute("PRAGMA foreign_keys = ON")
+    c = db.cursor()
+    
+    if request.method == "POST":
+        user_id = request.form.get("user_id")
+        action = request.form.get("action")
+        if action == 'enable':
+            is_active = 1
+        elif action == "disable":
+            c.execute("SELECT role, is_active from users WHERE  id = ?", (user_id,))
+            row = c.fetchone()
+            if row is None:
+                db.close()
+                return "Сотрудник не найден",404
+            elif row[0] == 'admin' and row[1] == 1:
+                c.execute("SELECT COUNT(id) from users WHERE is_active = 1 AND role = 'admin'")
+                quantity = c.fetchone()
+                if quantity[0] ==1:
+                    db.close()
+                    return "Нельзя отключить последнего активного администратора", 400
+                
+            is_active = 0
+        else:
+            db.close()
+            return  'Доступ запрещён',400
+        c.execute("UPDATE users SET is_active = ? WHERE id = ?", (is_active,user_id))
+        db.commit()
+        db.close()
+        return redirect(url_for("show_users"))
+    
+    c.execute("SELECT id,email, full_name,role, is_active FROM users")
+    data = c.fetchall()
+    db.close()
+
+    return render_template("users.html", users=data)
+
+@app.route("/users/new", methods = ['GET','POST'])
+def create_user():
+    error_create_user = ''
+    if request.method == 'POST':
+        email = request.form.get("email","").strip().lower()
+        full_name = request.form.get("full_name", "").strip()
+        password = request.form.get("password", "")
+        role = request.form.get("role", "") 
+        if len(email)>254  or not(re.fullmatch(r"[^@\s]+@[^@.\s]+(?:\.[^@.\s]+)+", email)):
+           error_create_user = 'почта не подходит по тз'
+        elif len(full_name)>200 or len(full_name)<1: 
+            error_create_user = 'полное имя не соответсвует длине'
+        elif not(8<=len(password) <=128 and re.search(r"[a-zA-Zа-яА-ЯёЁ]", password) and re.search(r"\d", password)):
+            error_create_user = 'пароль не соответсвуте требованиям! Длина в диапазоне от 8 до 128, наличие по одной букве и цифре' 
+        elif role not in ['admin','operator']:
+            error_create_user = 'в системе такой роли нет!'
+        else:
+            db = sqlite3.connect('novabiom.db')
+            db.execute("PRAGMA foreign_keys = ON")
+            c = db.cursor()
+            c.execute("""
+                SELECT COUNT(id) FROM users
+                    WHERE email = ?""", (email,))
+            row = c.fetchone()
+            
+            if row[0] >0:
+                error_create_user = 'пользователь существует!'
+                db.close() 
+            else:
+                c.execute("""INSERT INTO users(email,full_name,password_hash,role,is_active,created_at)
+                  VALUES (?,?,?,?,?,?)""",(email,full_name,generate_password_hash(password),role,1,datetime.now( timezone(timedelta(hours=3))).isoformat(timespec="seconds")))
+                db.commit()
+                db.close() 
+                return redirect(url_for('show_users'))
+             
+
+    return render_template("users_new.html", error_html = error_create_user)
 
 if __name__ == "__main__":
     app.run()

@@ -5,8 +5,15 @@
     <title>Список наборов</title>
 </head>
 <body>
+    <form method="post" action="{{ url_for('logout') }}">
+    <button type="submit">Выйти</button>
+    </form>
     <h1>Список наборов</h1>
+    <p><a href="/samples/new">Создать новый набор</a></p>
 
+    {% if session.get("role") == "admin" %}
+        <p><a href="/users">К списку сотрудников</a></p>
+    {% endif %}
     {% set status_labels = {
         "issued": "Выдан",
         "received": "Получен",
